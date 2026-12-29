@@ -9,6 +9,23 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from src.graph import build_graph
 from src.tools.report_tools import generate_reports
 
+# Self-Healing Data Quality Agent import (with safe fallback)
+try:
+    from src.agents.data_quality_agent import validate_and_heal_dataframe
+except ImportError:
+    def validate_and_heal_dataframe(df, name="Gold 10-Day Data"):
+        fixes = []
+        if df is not None and not df.empty:
+            if df.index.duplicated().any():
+                dup_count = int(df.index.duplicated().sum())
+                df = df.groupby(df.index).last()
+                fixes.append(f"Removed {dup_count} duplicate date row(s) in {name}.")
+            if df.isna().any().any():
+                na_count = int(df.isna().sum().sum())
+                df = df.ffill().bfill()
+                fixes.append(f"Filled {na_count} missing (NaN) value(s) in {name}.")
+        return df, fixes
+
 load_dotenv()
 
 st.set_page_config(
@@ -21,60 +38,27 @@ st.set_page_config(
 # ==================== CUSTOM PRO UI CSS ====================
 st.markdown("""
 <style>
-    .block-container {
-        padding-top: 1.5rem;
-        padding-bottom: 2rem;
-    }
+    .block-container { padding-top: 1.5rem; padding-bottom: 2rem; }
     .hero-banner {
         background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #3b2f13 100%);
-        padding: 1.6rem 2rem;
-        border-radius: 16px;
+        padding: 1.6rem 2rem; border-radius: 16px;
         border: 1px solid rgba(250, 204, 21, 0.35);
-        margin-bottom: 1.4rem;
-        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
+        margin-bottom: 1.4rem; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
     }
-    .hero-title {
-        font-size: 2rem;
-        font-weight: 800;
-        color: #f8fafc;
-        margin: 0;
-        letter-spacing: -0.5px;
-    }
-    .hero-sub {
-        font-size: 0.98rem;
-        color: #cbd5e1;
-        margin-top: 0.35rem;
-        margin-bottom: 0.9rem;
-    }
-    .badge-row {
-        display: flex;
-        gap: 0.6rem;
-        flex-wrap: wrap;
-    }
+    .hero-title { font-size: 2rem; font-weight: 800; color: #f8fafc; margin: 0; letter-spacing: -0.5px; }
+    .hero-sub { font-size: 0.98rem; color: #cbd5e1; margin-top: 0.35rem; margin-bottom: 0.9rem; }
+    .badge-row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .status-badge {
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.18);
-        color: #f8fafc;
-        padding: 0.25rem 0.75rem;
-        border-radius: 999px;
-        font-size: 0.78rem;
-        font-weight: 600;
+        background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18);
+        color: #f8fafc; padding: 0.25rem 0.75rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
     }
     .badge-gold { border-color: rgba(250, 204, 21, 0.6); color: #fde047; }
     .badge-green { border-color: rgba(52, 211, 153, 0.6); color: #6ee7b7; }
     div[data-testid="stMetric"] {
-        background: rgba(15, 23, 42, 0.04);
-        border: 1px solid rgba(148, 163, 184, 0.35);
-        padding: 1rem 1.2rem;
-        border-radius: 14px;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        background: rgba(15, 23, 42, 0.04); border: 1px solid rgba(148, 163, 184, 0.35);
+        padding: 1rem 1.2rem; border-radius: 14px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
     }
-    .stTabs [data-baseweb="tab"] {
-        height: 44px;
-        border-radius: 10px 10px 0 0;
-        padding: 0 1.2rem;
-        font-weight: 600;
-    }
+    .stTabs [data-baseweb="tab"] { height: 44px; border-radius: 10px 10px 0 0; padding: 0 1.2rem; font-weight: 600; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -92,6 +76,27 @@ INDIAN_STATES = {
     "Sikkim": 15, "Ladakh": 25, "Andaman and Nicobar Islands": 20,
     "Lakshadweep": 20, "Dadra and Nagar Haveli and Daman and Diu": 5,
 }
+
+STATE_DISTRICTS = {
+    "Tamil Nadu": [
+        "Chennai", "Coimbatore", "Madurai", "Salem", "Tiruchirappalli",
+        "Tirunelveli", "Erode", "Vellore", "Thoothukudi", "Thanjavur",
+        "Dindigul", "Kanchipuram", "Tiruppur", "Nagercoil", "Karur",
+        "Namakkal", "Cuddalore", "Hosur", "Dharmapuri", "Mettur (Salem)",
+    ],
+    "Karnataka": ["Bengaluru Urban", "Mysuru", "Mangaluru", "Hubballi-Dharwad", "Belagavi", "Shivamogga", "Tumakuru"],
+    "Kerala": ["Thiruvananthapuram", "Ernakulam (Kochi)", "Kozhikode", "Thrissur", "Kollam", "Kannur", "Kottayam"],
+    "Andhra Pradesh": ["Visakhapatnam", "Vijayawada", "Guntur", "Tirupati", "Nellore", "Kurnool", "Rajahmundry"],
+    "Telangana": ["Hyderabad", "Warangal", "Nizamabad", "Karimnagar", "Khammam"],
+    "Maharashtra": ["Mumbai", "Pune", "Nagpur", "Nashik", "Thane", "Aurangabad"],
+    "Delhi": ["New Delhi", "Central Delhi", "South Delhi", "North Delhi", "East Delhi", "West Delhi"],
+    "Gujarat": ["Ahmedabad", "Surat", "Vadodara", "Rajkot", "Gandhinagar"],
+    "West Bengal": ["Kolkata", "Howrah", "Darjeeling", "Siliguri", "Durgapur"],
+    "Puducherry": ["Puducherry", "Karaikal", "Mahe", "Yanam"],
+}
+
+def get_districts_for_state(state_name):
+    return STATE_DISTRICTS.get(state_name, [f"{state_name} (All Districts)"])
 
 def get_gemini_key():
     return os.getenv("GEMINI_API_KEY") or st.secrets.get("GEMINI_API_KEY", None)
@@ -146,20 +151,23 @@ def fetch_last_10_days_gold(state_premium=15):
     try:
         gold_hist = yf.Ticker("GC=F").history(period="1mo")["Close"].copy()
         fx_hist = yf.Ticker("INR=X").history(period="1mo")["Close"].copy()
-        # Normalize both to plain date (YYYY-MM-DD) and keep the last price per day
         gold_hist.index = pd.to_datetime(gold_hist.index).tz_localize(None).normalize()
         fx_hist.index = pd.to_datetime(fx_hist.index).tz_localize(None).normalize()
+
         gold_daily = gold_hist.groupby(gold_hist.index).last()
         fx_daily = fx_hist.groupby(fx_hist.index).last()
 
-        df = pd.DataFrame({"gold_usd": gold_daily, "usd_inr": fx_daily}).ffill().dropna().tail(10)
+        df = pd.DataFrame({"gold_usd": gold_daily, "usd_inr": fx_daily})
+        df, fixes = validate_and_heal_dataframe(df, name="Gold 10-Day Data")
+        df = df.dropna().tail(10)
+
         df["24K (1g)"] = ((df["gold_usd"] * df["usd_inr"]) / 31.1035) * 1.06 * 1.03 + state_premium
         df["22K (1g)"] = df["24K (1g)"] * (22 / 24)
         df["18K (1g)"] = df["24K (1g)"] * (18 / 24)
         df.index = df.index.strftime("%d %b %Y")
-        return df[["24K (1g)", "22K (1g)", "18K (1g)"]].round(2)
-    except Exception:
-        return pd.DataFrame()
+        return df[["24K (1g)", "22K (1g)", "18K (1g)"]].round(2), fixes
+    except Exception as e:
+        return pd.DataFrame(), [f"Error fetching history: {e}"]
 
 def parse_search_query(user_query):
     prompt = f"""Extract the Indian state and district/city from this user query: "{user_query}".
@@ -209,23 +217,24 @@ with st.sidebar:
 st.markdown("""
 <div class="hero-banner">
     <div class="hero-title">🪙 Kural Agent — Live Gold, Markets & Agentic AI QA</div>
-    <div class="hero-sub">Smart Natural Language Search • Last 10 Days Gold Trend • Nifty 50 & Sensex • Self-Healing QA</div>
+    <div class="hero-sub">Dropdown + Smart Search • Self-Healing 10-Day Gold Trend • Nifty 50 & Sensex • Autonomous QA</div>
     <div class="badge-row">
         <span class="status-badge badge-gold">● Gemini 3.5 Flash-Lite</span>
         <span class="status-badge badge-green">● LangGraph + Playwright</span>
-        <span class="status-badge">● 10-Day Live History</span>
+        <span class="status-badge">● Self-Healing Data Agent</span>
     </div>
 </div>
 """, unsafe_allow_html=True)
 
 tab_gold, tab_market, tab_qa = st.tabs([
-    "🔍 Smart Gold Search (10-Day Data)",
+    "🔍 Gold Rate (Search + Dropdown)",
     "📈 India Share Market",
     "🤖 Autonomous QA Agent",
 ])
 
-# ==================== TAB 1: SMART SEARCH + LAST 10 DAYS ====================
+# ==================== TAB 1: SMART SEARCH + DROPDOWN + 10-DAY DATA ====================
 with tab_gold:
+    # 1. Smart Natural Language Search
     with st.container(border=True):
         st.markdown("#### Ask in Normal English (Any District / State)")
         c_q, c_b = st.columns([4, 1], vertical_alignment="bottom")
@@ -238,20 +247,42 @@ with tab_gold:
         with c_b:
             search_btn = st.button("🔍 Search", type="primary", use_container_width=True)
 
-    if search_btn or "smart_state" in st.session_state:
-        if search_btn:
-            with st.spinner("Understanding your search & fetching live data..."):
-                st_name, dist_name = parse_search_query(user_query)
-                st.session_state["smart_state"] = st_name
-                st.session_state["smart_district"] = dist_name
-                st.session_state["smart_query"] = user_query
+    # 2. Classic State & District Dropdown
+    with st.container(border=True):
+        st.markdown("#### Or Select State & District")
+        c_st, c_di, c_db = st.columns([1.6, 1.6, 1], vertical_alignment="bottom")
+        with c_st:
+            drop_state = st.selectbox(
+                "State / UT:",
+                options=sorted(INDIAN_STATES.keys()),
+                index=sorted(INDIAN_STATES.keys()).index("Tamil Nadu"),
+            )
+        with c_di:
+            drop_district = st.selectbox(
+                "District / City:",
+                options=get_districts_for_state(drop_state),
+            )
+        with c_db:
+            drop_btn = st.button("📍 Check Rate", use_container_width=True)
 
-        selected_state = st.session_state.get("smart_state", "Tamil Nadu")
-        selected_district = st.session_state.get("smart_district", "Chennai")
-        last_query = st.session_state.get("smart_query", "")
+    if search_btn:
+        with st.spinner("Understanding your search..."):
+            st_name, dist_name = parse_search_query(user_query)
+            st.session_state["active_state"] = st_name
+            st.session_state["active_district"] = dist_name
+            st.session_state["active_query"] = user_query
+    elif drop_btn:
+        st.session_state["active_state"] = drop_state
+        st.session_state["active_district"] = drop_district
+        st.session_state["active_query"] = f"Gold rate in {drop_district}, {drop_state}"
+
+    if "active_state" in st.session_state:
+        selected_state = st.session_state["active_state"]
+        selected_district = st.session_state["active_district"]
+        last_query = st.session_state.get("active_query", "")
 
         spot_24k, base_24k = fetch_gold_base_inr()
-        hist_10d = fetch_last_10_days_gold(INDIAN_STATES.get(selected_state, 15))
+        hist_10d, data_fixes = fetch_last_10_days_gold(INDIAN_STATES.get(selected_state, 15))
 
         if base_24k:
             rate_24k = base_24k + INDIAN_STATES.get(selected_state, 0)
@@ -264,7 +295,11 @@ with tab_gold:
             g2.metric("22K Gold (91.6%) / 1g", f"₹{rate_22k:,.2f}", "Jewellery Base")
             g3.metric("18K Gold (75.0%) / 1g", f"₹{rate_18k:,.2f}", "Diamond/Studded")
 
-            # --- Last 10 Days Trend Chart & Table ---
+            if data_fixes:
+                with st.expander("🛡️ Self-Healing Data Agent Log", expanded=False):
+                    for fx in data_fixes:
+                        st.caption(f"• {fx}")
+
             st.markdown("")
             if not hist_10d.empty:
                 st.markdown(f"#### 📅 Last 10 Days Gold Rate Trend — **{selected_district}, {selected_state}**")
@@ -278,11 +313,10 @@ with tab_gold:
                         display_df.index.name = "Date"
                         st.dataframe(display_df, use_container_width=True)
 
-            # --- Direct AI Answer to User's Question ---
             with st.container(border=True):
                 st.markdown("**✨ AI Answer to Your Search**")
                 trend_summary = hist_10d["22K (1g)"].to_dict() if not hist_10d.empty else {}
-                answer_prompt = f"""User asked: "{last_query or f'Gold rate in {selected_district}, {selected_state}'}"
+                answer_prompt = f"""User asked: "{last_query}"
 Today's estimated live gold rate in {selected_district}, {selected_state}:
 - 24K: ₹{rate_24k:,.2f}/g
 - 22K: ₹{rate_22k:,.2f}/g
@@ -293,7 +327,7 @@ Give a clear, friendly, direct answer in simple English in 3-4 concise bullets."
         else:
             st.error("Could not fetch live gold price right now.")
     else:
-        st.info("👆 Type any question in normal English (like **'Salem gold rate last 10 days'**) and click **Search**.")
+        st.info("👆 Type a question in normal English **OR** select your **State & District** from the dropdown above.")
 
 # ==================== TAB 2: SHARE MARKET ====================
 with tab_market:
