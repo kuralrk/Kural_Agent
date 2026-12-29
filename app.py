@@ -9,7 +9,6 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from src.graph import build_graph
 from src.tools.report_tools import generate_reports
 
-# Self-Healing Data Quality Agent import (with safe fallback)
 try:
     from src.agents.data_quality_agent import validate_and_heal_dataframe
 except ImportError:
@@ -29,13 +28,12 @@ except ImportError:
 load_dotenv()
 
 st.set_page_config(
-    page_title="Kural Agent — Gold, Markets & Agentic AI QA",
+    page_title="Kural Agent — LLM-Driven Gold, Markets & QA",
     page_icon="🪙",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# ==================== CUSTOM PRO UI CSS ====================
 st.markdown("""
 <style>
     .block-container { padding-top: 1.5rem; padding-bottom: 2rem; }
@@ -64,40 +62,6 @@ st.markdown("""
 
 MEMORY_FILE = "memory/locator_memory.json"
 
-INDIAN_STATES = {
-    "Tamil Nadu": 15, "Karnataka": 15, "Kerala": 15, "Andhra Pradesh": 10,
-    "Telangana": 0, "Maharashtra": 0, "Delhi": 15, "Gujarat": 5,
-    "West Bengal": 0, "Uttar Pradesh": 15, "Rajasthan": 15, "Punjab": 15,
-    "Haryana": 15, "Madhya Pradesh": 10, "Bihar": 10, "Odisha": 10,
-    "Assam": 10, "Jharkhand": 10, "Chhattisgarh": 10, "Uttarakhand": 15,
-    "Himachal Pradesh": 15, "Goa": 5, "Jammu and Kashmir": 20,
-    "Puducherry": 15, "Chandigarh": 15, "Tripura": 15, "Meghalaya": 15,
-    "Manipur": 15, "Nagaland": 15, "Arunachal Pradesh": 15, "Mizoram": 15,
-    "Sikkim": 15, "Ladakh": 25, "Andaman and Nicobar Islands": 20,
-    "Lakshadweep": 20, "Dadra and Nagar Haveli and Daman and Diu": 5,
-}
-
-STATE_DISTRICTS = {
-    "Tamil Nadu": [
-        "Chennai", "Coimbatore", "Madurai", "Salem", "Tiruchirappalli",
-        "Tirunelveli", "Erode", "Vellore", "Thoothukudi", "Thanjavur",
-        "Dindigul", "Kanchipuram", "Tiruppur", "Nagercoil", "Karur",
-        "Namakkal", "Cuddalore", "Hosur", "Dharmapuri", "Mettur (Salem)",
-    ],
-    "Karnataka": ["Bengaluru Urban", "Mysuru", "Mangaluru", "Hubballi-Dharwad", "Belagavi", "Shivamogga", "Tumakuru"],
-    "Kerala": ["Thiruvananthapuram", "Ernakulam (Kochi)", "Kozhikode", "Thrissur", "Kollam", "Kannur", "Kottayam"],
-    "Andhra Pradesh": ["Visakhapatnam", "Vijayawada", "Guntur", "Tirupati", "Nellore", "Kurnool", "Rajahmundry"],
-    "Telangana": ["Hyderabad", "Warangal", "Nizamabad", "Karimnagar", "Khammam"],
-    "Maharashtra": ["Mumbai", "Pune", "Nagpur", "Nashik", "Thane", "Aurangabad"],
-    "Delhi": ["New Delhi", "Central Delhi", "South Delhi", "North Delhi", "East Delhi", "West Delhi"],
-    "Gujarat": ["Ahmedabad", "Surat", "Vadodara", "Rajkot", "Gandhinagar"],
-    "West Bengal": ["Kolkata", "Howrah", "Darjeeling", "Siliguri", "Durgapur"],
-    "Puducherry": ["Puducherry", "Karaikal", "Mahe", "Yanam"],
-}
-
-def get_districts_for_state(state_name):
-    return STATE_DISTRICTS.get(state_name, [f"{state_name} (All Districts)"])
-
 def get_gemini_key():
     return os.getenv("GEMINI_API_KEY") or st.secrets.get("GEMINI_API_KEY", None)
 
@@ -105,12 +69,12 @@ def get_llm():
     api_key = get_gemini_key()
     if not api_key:
         return None
-    return ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", google_api_key=api_key, temperature=0.2)
+    return ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", google_api_key=api_key, temperature=0.1)
 
-def generate_ai_summary(prompt_text):
+def generate_ai_text(prompt_text):
     llm = get_llm()
     if not llm:
-        return "GEMINI_API_KEY is missing. Add it in Streamlit Secrets or .env."
+        return ""
     try:
         res = llm.invoke(prompt_text)
         return res.content if isinstance(res.content, str) else "".join(
@@ -118,6 +82,57 @@ def generate_ai_summary(prompt_text):
         )
     except Exception as e:
         return f"AI error: {e}"
+
+# ==================== LLM-DRIVEN DYNAMIC LOCATION AGENTS ====================
+@st.cache_data(ttl=86400, show_spinner=False)
+def llm_get_indian_states():
+    raw = generate_ai_text(
+        "Return a JSON array of all 28 Indian states and 8 union territories, sorted alphabetically. "
+        "ONLY return the raw JSON array, no markdown, no backticks."
+    )
+    cleaned = raw.strip().replace("```json", "").replace("```", "").strip()
+    try:
+        states = json.loads(cleaned)
+        if isinstance(states, list) and len(states) > 10:
+            return states
+    except Exception:
+        pass
+    return ["Tamil Nadu", "Karnataka", "Kerala", "Maharashtra", "Delhi"]
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def llm_get_districts(state_name: str):
+    raw = generate_ai_text(
+        f"Return a JSON array of major districts/cities in {state_name}, India (up to 25). "
+        "ONLY return the raw JSON array, no markdown, no backticks."
+    )
+    cleaned = raw.strip().replace("```json", "").replace("```", "").strip()
+    try:
+        dists = json.loads(cleaned)
+        if isinstance(dists, list) and len(dists) > 0:
+            return dists
+    except Exception:
+        pass
+    return [f"{state_name} Main City"]
+
+def llm_parse_query(user_query: str):
+    prompt = f"""Analyze this gold rate query: "{user_query}"
+Extract:
+1. "state": Indian state or UT name (default "Tamil Nadu" if unclear)
+2. "district": district or city name (default "Chennai" if unclear)
+3. "premium_inr": estimated local retail transport/tax adjustment per gram in INR as an integer between 0 and 25
+
+Reply ONLY in strict JSON: {{"state": "...", "district": "...", "premium_inr": 15}}
+No markdown, no backticks."""
+    raw = generate_ai_text(prompt).strip().replace("```json", "").replace("```", "").strip()
+    try:
+        data = json.loads(raw)
+        return (
+            str(data.get("state", "Tamil Nadu")),
+            str(data.get("district", "Chennai")),
+            int(data.get("premium_inr", 15)),
+        )
+    except Exception:
+        return "Tamil Nadu", (user_query.strip().title() or "Chennai"), 15
 
 def load_memory():
     if os.path.exists(MEMORY_FILE):
@@ -164,26 +179,9 @@ def fetch_last_10_days_gold(state_premium=15):
         df["24K (1g)"] = ((df["gold_usd"] * df["usd_inr"]) / 31.1035) * 1.06 * 1.03 + state_premium
         df["22K (1g)"] = df["24K (1g)"] * (22 / 24)
         df["18K (1g)"] = df["24K (1g)"] * (18 / 24)
-        df.index = df.index.strftime("%d %b %Y")
         return df[["24K (1g)", "22K (1g)", "18K (1g)"]].round(2), fixes
     except Exception as e:
         return pd.DataFrame(), [f"Error fetching history: {e}"]
-
-def parse_search_query(user_query):
-    prompt = f"""Extract the Indian state and district/city from this user query: "{user_query}".
-Reply ONLY in strict JSON format like: {{"state": "Tamil Nadu", "district": "Salem"}}
-If no location is mentioned, default to {{"state": "Tamil Nadu", "district": "Chennai"}}.
-No markdown, no backticks, only JSON."""
-    raw = str(generate_ai_summary(prompt)).strip().replace("```json", "").replace("```", "").strip()
-    try:
-        data = json.loads(raw)
-        st_name = data.get("state", "Tamil Nadu")
-        dist_name = data.get("district", "Chennai")
-        if st_name not in INDIAN_STATES:
-            st_name = "Tamil Nadu"
-        return st_name, dist_name
-    except Exception:
-        return "Tamil Nadu", user_query.strip().title() if user_query.strip() else "Chennai"
 
 def fetch_indices():
     nifty_val, nifty_chg, nifty_hist = None, None, None
@@ -201,10 +199,10 @@ def fetch_indices():
         pass
     return nifty_val, nifty_chg, nifty_hist, sensex_val, sensex_chg, sensex_hist
 
-# ==================== SIDEBAR CONTROL PANEL ====================
+# ==================== SIDEBAR ====================
 with st.sidebar:
     st.markdown("## ⚙️ Kural Agent Settings")
-    st.caption("Configure your Agentic QA environment cleanly from here.")
+    st.caption("100% LLM-Driven — No hardcoded states or districts.")
     st.divider()
     target_url = st.text_input("TARGET_URL", value=os.getenv("TARGET_URL", "https://demo.playwright.dev/todomvc/"))
     api_endpoint = st.text_input("API_ENDPOINT", value=os.getenv("API_ENDPOINT", "https://api.gold-api.com/price/XAU"))
@@ -216,8 +214,8 @@ with st.sidebar:
 # ==================== HERO BANNER ====================
 st.markdown("""
 <div class="hero-banner">
-    <div class="hero-title">🪙 Kural Agent — Live Gold, Markets & Agentic AI QA</div>
-    <div class="hero-sub">Dropdown + Smart Search • Self-Healing 10-Day Gold Trend • Nifty 50 & Sensex • Autonomous QA</div>
+    <div class="hero-title">🪙 Kural Agent — LLM-Driven Gold, Markets & Agentic QA</div>
+    <div class="hero-sub">Dynamic LLM Locations (Zero Hardcoding) • 1g / 4g / 8g • Self-Healing 10-Day Trend • Autonomous QA</div>
     <div class="badge-row">
         <span class="status-badge badge-gold">● Gemini 3.5 Flash-Lite</span>
         <span class="status-badge badge-green">● LangGraph + Playwright</span>
@@ -227,65 +225,62 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 tab_gold, tab_market, tab_qa = st.tabs([
-    "🔍 Gold Rate (Search + Dropdown)",
+    "🔍 Gold Rate (LLM Search + Dropdown)",
     "📈 India Share Market",
     "🤖 Autonomous QA Agent",
 ])
 
-# ==================== TAB 1: SMART SEARCH + DROPDOWN + 10-DAY DATA ====================
 with tab_gold:
-    # 1. Smart Natural Language Search
     with st.container(border=True):
         st.markdown("#### Ask in Normal English (Any District / State)")
         c_q, c_b = st.columns([4, 1], vertical_alignment="bottom")
         with c_q:
             user_query = st.text_input(
                 "Search gold rate:",
-                placeholder="e.g., Salem 22k gold rate last 10 days  |  Coimbatore today gold price  |  Bengaluru gold rate",
+                placeholder="e.g., Salem 22k gold rate last 10 days  |  Coimbatore today gold price",
                 label_visibility="collapsed",
             )
         with c_b:
             search_btn = st.button("🔍 Search", type="primary", use_container_width=True)
 
-    # 2. Classic State & District Dropdown
     with st.container(border=True):
-        st.markdown("#### Or Select State & District")
+        st.markdown("#### Or Select State & District (Powered by LLM)")
+        states_list = llm_get_indian_states()
+        default_idx = states_list.index("Tamil Nadu") if "Tamil Nadu" in states_list else 0
         c_st, c_di, c_db = st.columns([1.6, 1.6, 1], vertical_alignment="bottom")
         with c_st:
-            drop_state = st.selectbox(
-                "State / UT:",
-                options=sorted(INDIAN_STATES.keys()),
-                index=sorted(INDIAN_STATES.keys()).index("Tamil Nadu"),
-            )
+            drop_state = st.selectbox("State / UT:", options=states_list, index=default_idx)
         with c_di:
-            drop_district = st.selectbox(
-                "District / City:",
-                options=get_districts_for_state(drop_state),
-            )
+            drop_district = st.selectbox("District / City:", options=llm_get_districts(drop_state))
         with c_db:
             drop_btn = st.button("📍 Check Rate", use_container_width=True)
 
     if search_btn:
-        with st.spinner("Understanding your search..."):
-            st_name, dist_name = parse_search_query(user_query)
+        with st.spinner("LLM Agent is analyzing your query..."):
+            st_name, dist_name, prem = llm_parse_query(user_query)
             st.session_state["active_state"] = st_name
             st.session_state["active_district"] = dist_name
+            st.session_state["active_premium"] = prem
             st.session_state["active_query"] = user_query
     elif drop_btn:
-        st.session_state["active_state"] = drop_state
-        st.session_state["active_district"] = drop_district
-        st.session_state["active_query"] = f"Gold rate in {drop_district}, {drop_state}"
+        with st.spinner("LLM Agent is estimating local adjustment..."):
+            _, _, prem = llm_parse_query(f"Gold rate in {drop_district}, {drop_state}")
+            st.session_state["active_state"] = drop_state
+            st.session_state["active_district"] = drop_district
+            st.session_state["active_premium"] = prem
+            st.session_state["active_query"] = f"Gold rate in {drop_district}, {drop_state}"
 
     if "active_state" in st.session_state:
         selected_state = st.session_state["active_state"]
         selected_district = st.session_state["active_district"]
+        state_premium = st.session_state.get("active_premium", 15)
         last_query = st.session_state.get("active_query", "")
 
         spot_24k, base_24k = fetch_gold_base_inr()
-        hist_10d, data_fixes = fetch_last_10_days_gold(INDIAN_STATES.get(selected_state, 15))
+        hist_10d, data_fixes = fetch_last_10_days_gold(state_premium)
 
         if base_24k:
-            rate_24k = base_24k + INDIAN_STATES.get(selected_state, 0)
+            rate_24k = base_24k + state_premium
             rate_22k = rate_24k * (22 / 24)
             rate_18k = rate_24k * (18 / 24)
 
@@ -293,7 +288,7 @@ with tab_gold:
             g1, g2, g3 = st.columns(3)
             g1.metric("24K Gold (99.9%) / 1g", f"₹{rate_24k:,.2f}", f"Spot: ₹{spot_24k:,.0f}")
             g2.metric("22K Gold (91.6%) / 1g", f"₹{rate_22k:,.2f}", "Jewellery Base")
-g3.metric("18K Gold (75.0%) / 1g", f"₹{rate_18k:,.2f}", "Diamond/Studded")
+            g3.metric("18K Gold (75.0%) / 1g", f"₹{rate_18k:,.2f}", "Diamond/Studded")
 
             with st.container(border=True):
                 st.markdown(f"**⚖️ Weight-wise Breakdown — {selected_district}, {selected_state}**")
@@ -309,39 +304,34 @@ g3.metric("18K Gold (75.0%) / 1g", f"₹{rate_18k:,.2f}", "Diamond/Studded")
                     for fx in data_fixes:
                         st.caption(f"• {fx}")
 
-            st.markdown("")
             if not hist_10d.empty:
                 st.markdown(f"#### 📅 Last 10 Days Gold Rate Trend — **{selected_district}, {selected_state}**")
                 c_chart, c_table = st.columns([1.2, 1])
                 with c_chart:
                     with st.container(border=True):
-                        chart_df = hist_10d[["24K (1g)", "22K (1g)"]].copy()
-                        chart_df.index = pd.to_datetime(chart_df.index, format="%d %b %Y")
-                        chart_df = chart_df.sort_index()
+                        chart_df = hist_10d[["24K (1g)", "22K (1g)"]].sort_index()
                         st.line_chart(chart_df, color=["#f59e0b", "#10b981"])
                 with c_table:
                     with st.container(border=True):
-                        display_df = hist_10d.iloc[::-1].copy()
+                        display_df = hist_10d.sort_index(ascending=False).copy()
+                        display_df.index = display_df.index.strftime("%d %b %Y")
                         display_df.index.name = "Date"
                         st.dataframe(display_df, use_container_width=True)
 
             with st.container(border=True):
                 st.markdown("**✨ AI Answer to Your Search**")
-                trend_summary = hist_10d["22K (1g)"].to_dict() if not hist_10d.empty else {}
+                trend_dict = {d.strftime("%d %b"): v for d, v in hist_10d["22K (1g)"].items()} if not hist_10d.empty else {}
                 answer_prompt = f"""User asked: "{last_query}"
 Today's estimated live gold rate in {selected_district}, {selected_state}:
-- 24K: ₹{rate_24k:,.2f}/g
-- 22K: ₹{rate_22k:,.2f}/g
-- 18K: ₹{rate_18k:,.2f}/g
-Last 10 days 22K trend (INR/g): {trend_summary}
+- 24K: ₹{rate_24k:,.2f}/g | 22K: ₹{rate_22k:,.2f}/g | 18K: ₹{rate_18k:,.2f}/g
+Last 10 days 22K trend (INR/g): {trend_dict}
 Give a clear, friendly, direct answer in simple English in 3-4 concise bullets."""
-                st.info(generate_ai_summary(answer_prompt))
+                st.info(generate_ai_text(answer_prompt))
         else:
             st.error("Could not fetch live gold price right now.")
     else:
-        st.info("👆 Type a question in normal English **OR** select your **State & District** from the dropdown above.")
+        st.info("👆 Search in normal English **OR** pick any State & District dynamically loaded by Gemini.")
 
-# ==================== TAB 2: SHARE MARKET ====================
 with tab_market:
     head_c, btn_c = st.columns([4, 1], vertical_alignment="center")
     with head_c:
@@ -349,13 +339,10 @@ with tab_market:
     with btn_c:
         if st.button("🔄 Refresh", use_container_width=True):
             st.rerun()
-
     nifty_val, nifty_chg, nifty_hist, sensex_val, sensex_chg, sensex_hist = fetch_indices()
     m1, m2 = st.columns(2)
     m1.metric("Nifty 50", f"{nifty_val:,.2f}" if nifty_val else "N/A", f"{nifty_chg:+.2f}" if nifty_chg is not None else None)
     m2.metric("BSE Sensex", f"{sensex_val:,.2f}" if sensex_val else "N/A", f"{sensex_chg:+.2f}" if sensex_chg is not None else None)
-
-    st.markdown("")
     ch1, ch2 = st.columns(2)
     with ch1:
         with st.container(border=True):
@@ -368,7 +355,6 @@ with tab_market:
             if sensex_hist is not None and not sensex_hist.empty:
                 st.line_chart(sensex_hist["Close"], color="#10b981")
 
-# ==================== TAB 3: QA AGENT ====================
 with tab_qa:
     col_nl, col_run = st.columns([1.2, 1])
     with col_nl:
@@ -378,7 +364,7 @@ with tab_qa:
             if st.button("🤖 Convert Prompt to Locator", use_container_width=True):
                 if nl_prompt.strip():
                     conv_prompt = f"Convert this UI test instruction into ONLY ONE best likely CSS selector (no explanation, no backticks): '{nl_prompt}'"
-                    suggested = str(generate_ai_summary(conv_prompt)).strip().replace("`", "")
+                    suggested = generate_ai_text(conv_prompt).strip().replace("`", "")
                     st.session_state["suggested_locator"] = suggested
                     st.success(f"Suggested Locator: `{suggested}`")
     with col_run:
