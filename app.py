@@ -438,3 +438,13 @@ with tab_qa:
         else:
             st.error(f"Workflow Completed — Status: {status}")
         st.code(final_loc, language="css")
+with st.expander("🤖 Autonomous QA Agent Status & Latest Report", expanded=False):
+    st.markdown("**Expected Validation Ranges:** 22K (1g): `₹11,500–₹11,800` | 22K (8g): `₹92,000–₹94,400`")
+    st.markdown("**Schedule:** Daily at 10:00 AM IST via GitHub Actions (`daily_qa.yml`)")
+    if os.path.exists("self_heal_report.txt"):
+        with open("self_heal_report.txt", "r", encoding="utf-8") as rf:
+            st.text_area("Latest Gemini Diagnosis Report", rf.read(), height=220)
+    else:
+        st.success("No active failure reports — latest QA checks passed.")
+    if os.path.exists("ui_check.png"):
+        st.image("ui_check.png", caption="Latest Playwright UI Snapshot", use_container_width=True)
