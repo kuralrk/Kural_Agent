@@ -34,6 +34,8 @@ jobs:
       - name: Run Autonomous Self-Healing Agent
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python self_heal_agent.py
 
       - name: Upload UI screenshot artifact
@@ -42,3 +44,4 @@ jobs:
         with:
           name: ui-check-screenshot
           path: ui_check.png
+
