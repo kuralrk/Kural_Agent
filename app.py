@@ -237,6 +237,8 @@ with st.sidebar:
     api_endpoint = st.text_input("API_ENDPOINT", value=os.getenv("API_ENDPOINT", "https://api.gold-api.com/price/XAU"))
     max_retries = st.slider("Max Self-Heal Retries", min_value=1, max_value=5, value=3)
     st.divider()
+    manual_22k = st.number_input("Verified 22K Override (₹/g, 0 = Auto)", min_value=0, value=0, step=1)
+    st.divider()
     st.metric("Saved Healed Locators", len(load_memory()))
     st.caption(f"API Key Status: {'🟢 Connected' if get_gemini_key() else '🔴 Missing'}")
 
@@ -309,9 +311,17 @@ with tab_gold:
         hist_10d, data_fixes = fetch_last_10_days_gold(state_premium)
 
         if base_24k:
-            rate_24k = base_24k["24K"]
-            rate_22k = base_24k["22K"]
-            rate_18k = base_24k["18K"]
+            if manual_22k > 0:
+                rate_22k = float(manual_22k)
+                rate_24k = round(rate_22k * (24 / 22), 2)
+                rate_18k = round(rate_22k * (18 / 22), 2)
+                data_source = "🟢 Verified Manual 22K Override"
+            else:
+                rate_24k = base_24k["24K"]
+                rate_22k = base_24k["22K"]
+                rate_18k = base_24k["18K"]
+                data_source = base_24k.get("source", "🟡 Live Spot (Retail Calibrated)")
+            st.caption(f"**Data Source:** {data_source}")
 
             st.markdown(f"#### 📍 Gold Rate for **{selected_district}, {selected_state}**")
             g1, g2, g3 = st.columns(3)
