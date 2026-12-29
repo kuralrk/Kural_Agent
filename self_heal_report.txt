@@ -1,0 +1,4 @@
+Issue: No gold prices rendered on UI
+
+Diagnosis:
+GEMINI_API_KEY not set — skipping LLM diagnosis.
