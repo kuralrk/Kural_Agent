@@ -4,12 +4,15 @@ import requests
 import yfinance as yf
 import streamlit as st
 from dotenv import load_dotenv
+from langchain_google_genai import ChatGoogleGenerativeAI
 from src.graph import build_graph
 from src.tools.report_tools import generate_reports
 
 load_dotenv()
 
 st.set_page_config(page_title="India Gold Rate & Agentic AI QA", page_icon="🪙", layout="wide")
+
+MEMORY_FILE = "memory/locator_memory.json"
 
 INDIAN_STATES = {
     "Tamil Nadu": 15, "Karnataka": 15, "Kerala": 15, "Andhra Pradesh": 10,
@@ -23,6 +26,31 @@ INDIAN_STATES = {
     "Sikkim": 15, "Ladakh": 25, "Andaman and Nicobar Islands": 20,
     "Lakshadweep": 20, "Dadra and Nagar Haveli and Daman and Diu": 5,
 }
+
+def get_gemini_key():
+    return os.getenv("GEMINI_API_KEY") or st.secrets.get("GEMINI_API_KEY", None)
+
+def get_llm():
+    api_key = get_gemini_key()
+    if not api_key:
+        return None
+    return ChatGoogleGenerativeAI(model="gemini-2.5-flash", google_api_key=api_key, temperature=0.2)
+
+def load_memory():
+    if os.path.exists(MEMORY_FILE):
+        try:
+            with open(MEMORY_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+def save_memory(url, old_locator, healed_locator):
+    os.makedirs("memory", exist_ok=True)
+    mem = load_memory()
+    mem[f"{url}::{old_locator}"] = healed_locator
+    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(mem, f, indent=2)
 
 def fetch_gold_base_inr():
     try:
@@ -56,11 +84,22 @@ def fetch_indices():
         pass
     return nifty_val, nifty_chg, nifty_hist, sensex_val, sensex_chg, sensex_hist
 
+def generate_ai_summary(prompt_text):
+    llm = get_llm()
+    if not llm:
+        return "GEMINI_API_KEY is missing. Add it in Streamlit Secrets or .env."
+    try:
+        res = llm.invoke(prompt_text)
+        return res.content
+    except Exception as e:
+        return f"AI Summary error: {e}"
+
 st.title("🪙 Live India Gold Rate, Markets & Agentic AI QA")
-st.caption("Powered by Live Gold Spot Feed, Yahoo Finance, LangGraph, Playwright & Google Gemini")
+st.caption("Powered by Live Gold Spot Feed, Yahoo Finance, LangGraph, Playwright, Memory & Google Gemini")
 
 tab_gold, tab_market, tab_qa = st.tabs(["🥇 Gold Rate by State", "📈 India Share Market", "🤖 Autonomous QA Agent"])
 
+# ==================== TAB 1: GOLD RATE + AI SUMMARY ====================
 with tab_gold:
     st.subheader("Search Gold Rate by Indian State")
     col_sel, col_btn = st.columns([3, 1], vertical_alignment="bottom")
@@ -71,7 +110,7 @@ with tab_gold:
             index=sorted(INDIAN_STATES.keys()).index("Tamil Nadu"),
         )
     with col_btn:
-        check_gold_btn = st.button("🔍 Check Live Gold Rate", type="primary", width="stretch")
+        check_gold_btn = st.button("🔍 Check Live Gold Rate", type="primary", use_container_width=True)
 
     if check_gold_btn or "last_gold_state" in st.session_state:
         st.session_state["last_gold_state"] = selected_state
@@ -92,12 +131,20 @@ with tab_gold:
                 {"Weight": "10 Grams", "24K Gold": f"₹{rate_24k*10:,.2f}", "22K Gold": f"₹{rate_22k*10:,.2f}", "18K Gold": f"₹{rate_18k*10:,.2f}"},
                 {"Weight": "100 Grams", "24K Gold": f"₹{rate_24k*100:,.2f}", "22K Gold": f"₹{rate_22k*100:,.2f}", "18K Gold": f"₹{rate_18k*100:,.2f}"},
             ]
-            st.dataframe(breakdown, width="stretch", hide_index=True)
+            st.dataframe(breakdown, use_container_width=True, hide_index=True)
+
+            st.divider()
+            lang_choice = st.radio("AI Market Summary Language:", ["English", "Tamil (தமிழ்)"], horizontal=True)
+            if st.button("✨ Generate AI Gold Market Summary"):
+                with st.spinner("Analyzing live gold price..."):
+                    prompt = f"Today's estimated gold price in {selected_state}, India is 24K: ₹{rate_24k:,.2f}/g, 22K: ₹{rate_22k:,.2f}/g, 18K: ₹{rate_18k:,.2f}/g (Spot: ₹{spot_24k:,.0f}/g). Give a concise 3-bullet buyer-friendly summary in {lang_choice}. Mention that jewellery prices also vary by making charges and GST."
+                    st.info(generate_ai_summary(prompt))
         else:
             st.error("Could not fetch live gold price right now.")
     else:
         st.info("Select your state and click **'Check Live Gold Rate'**.")
 
+# ==================== TAB 2: SHARE MARKET + AI SUMMARY ====================
 with tab_market:
     st.subheader("Live India Share Market Indices")
     if st.button("🔄 Refresh Market Data"):
@@ -116,47 +163,88 @@ with tab_market:
         if sensex_hist is not None and not sensex_hist.empty:
             st.line_chart(sensex_hist["Close"])
 
+    if nifty_val and sensex_val:
+        if st.button("✨ Generate AI Stock Market Summary"):
+            with st.spinner("Analyzing Nifty 50 & Sensex..."):
+                prompt = f"India Stock Market snapshot: Nifty 50 is at {nifty_val:,.2f} ({nifty_chg:+.2f}), BSE Sensex is at {sensex_val:,.2f} ({sensex_chg:+.2f}). Give a crisp 3-bullet summary of the market mood and key takeaway in simple English."
+                st.info(generate_ai_summary(prompt))
+
+# ==================== TAB 3: QA AGENT + MEMORY + NATURAL LANGUAGE TEST ====================
 with tab_qa:
-    st.subheader("Self-Healing QA Workflow")
+    st.subheader("Self-Healing QA Agent (with Memory & Natural Language)")
+
+    # --- Natural Language Test Box ---
+    with st.expander("🗣️ Natural Language Test Box (Prompt → Locator)", expanded=True):
+        nl_prompt = st.text_input(
+            "Describe what you want to test in plain English:",
+            placeholder="e.g., Verify the todo input box is visible on the page"
+        )
+        if st.button("🤖 Convert Prompt to Locator"):
+            if nl_prompt.strip():
+                with st.spinner("Gemini is converting your prompt to a CSS locator..."):
+                    conv_prompt = f"Convert this UI test instruction into ONLY ONE best likely CSS selector (no explanation, no backticks): '{nl_prompt}'"
+                    suggested = generate_ai_summary(conv_prompt).strip().replace("`", "")
+                    st.session_state["suggested_locator"] = suggested
+                    st.success(f"Suggested Locator: `{suggested}`")
+            else:
+                st.warning("Please enter a test instruction first.")
+
     c_url, c_api = st.columns(2)
     with c_url:
-        target_url = st.text_input("TARGET_URL", value=os.getenv("TARGET_URL", "https://www.google.com/finance/"))
+        target_url = st.text_input("TARGET_URL", value=os.getenv("TARGET_URL", "https://demo.playwright.dev/todomvc/"))
     with c_api:
         api_endpoint = st.text_input("API_ENDPOINT", value=os.getenv("API_ENDPOINT", "https://api.gold-api.com/price/XAU"))
+
+    default_loc = st.session_state.get("suggested_locator", os.getenv("INITIAL_LOCATOR", ".wrong-todo-input"))
     c_loc, c_ret = st.columns([3, 1])
     with c_loc:
-        initial_locator = st.text_input("INITIAL_LOCATOR", value=os.getenv("INITIAL_LOCATOR", "h1"))
+        initial_locator = st.text_input("INITIAL_LOCATOR", value=default_loc)
     with c_ret:
         max_retries = st.number_input("Max Retries", min_value=1, max_value=5, value=3)
 
+    # Check Self-Healing Memory
+    memory = load_memory()
+    mem_key = f"{target_url}::{initial_locator}"
+    effective_locator = memory.get(mem_key, initial_locator)
+    if mem_key in memory:
+        st.info(f"🧠 **Self-Healing Memory Hit!** Previously healed `{initial_locator}` → `{effective_locator}`. Will try this first!")
+
     if st.button("🚀 Run Agentic Workflow", type="primary"):
-        if not os.getenv("GEMINI_API_KEY"):
-            st.error("GEMINI_API_KEY is missing in your .env file.")
+        if not get_gemini_key():
+            st.error("GEMINI_API_KEY is missing in your .env or Streamlit Secrets.")
         else:
+            os.environ["GEMINI_API_KEY"] = get_gemini_key()
             with st.spinner("Running Data Agent → QA Agent → Self-Healing Agent..."):
                 app = build_graph()
                 final_state = app.invoke({
                     "target_url": target_url, "api_endpoint": api_endpoint,
-                    "fetched_data": None, "locator": initial_locator,
+                    "fetched_data": None, "locator": effective_locator,
                     "test_status": "PENDING", "error_log": None, "dom_snapshot": None,
                     "retry_count": 0, "max_retries": int(max_retries),
                 })
                 generate_reports(final_state)
+
             status = final_state.get("test_status", "UNKNOWN")
+            final_loc = final_state.get("locator", "")
             if status == "PASS":
                 st.success(f"Workflow Completed — Status: {status}")
+                if final_loc and final_loc != initial_locator:
+                    save_memory(target_url, initial_locator, final_loc)
+                    st.toast(f"🧠 Saved to Memory: {initial_locator} → {final_loc}")
             else:
                 st.error(f"Workflow Completed — Status: {status}")
+
             r1, r2 = st.columns(2)
             r1.metric("Final Status", status)
             r2.metric("Retries Used", final_state.get("retry_count", 0))
-            st.code(final_state.get("locator", ""), language="css")
-            dl1, dl2 = st.columns(2)
-            if os.path.exists("logs/test_report.html"):
-                with open("logs/test_report.html", "rb") as f:
-                    dl1.download_button("Download HTML Report", f, file_name="test_report.html", mime="text/html", width="stretch")
-            if os.path.exists("logs/test_report.md"):
-                with open("logs/test_report.md", "rb") as f:
-                    dl2.download_button("Download Markdown Report", f, file_name="test_report.md", mime="text/markdown", width="stretch")
-            if os.path.exists("logs/screenshots/failure.png"):
-                st.image("logs/screenshots/failure.png", caption="Captured before Self-Healing", width="stretch")
+            st.code(final_loc, language="css")
+
+    # Show Saved Memory Table
+    st.divider()
+    with st.expander("🧠 View Self-Healing Memory"):
+        mem_now = load_memory()
+        if mem_now:
+            mem_rows = [{"Target URL :: Failed Locator": k, "Healed Locator": v} for k, v in mem_now.items()]
+            st.dataframe(mem_rows, use_container_width=True, hide_index=True)
+        else:
+            st.caption("No healed locators saved yet. Run a failing locator once to build memory!")
