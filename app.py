@@ -156,7 +156,7 @@ def fetch_gold_base_inr():
         usd_inr = requests.get("https://open.er-api.com/v6/latest/USD", timeout=8).json()["rates"]["INR"]
         if gold_usd_oz and usd_inr:
             spot_24k = (gold_usd_oz * usd_inr) / 31.1035
-            retail_24k = spot_24k * 1.06 * 1.03
+            retail_24k = spot_24k * 1.06 * 1.03 * 1.0765
             return spot_24k, retail_24k
     except Exception:
         pass
@@ -176,7 +176,7 @@ def fetch_last_10_days_gold(state_premium=15):
         df, fixes = validate_and_heal_dataframe(df, name="Gold 10-Day Data")
         df = df.dropna().tail(10)
 
-        df["24K (1g)"] = ((df["gold_usd"] * df["usd_inr"]) / 31.1035) * 1.06 * 1.03 + state_premium
+        df["24K (1g)"] = ((df["gold_usd"] * df["usd_inr"]) / 31.1035) * 1.06 * 1.03 * 1.0765 + state_premium
         df["22K (1g)"] = df["24K (1g)"] * (22 / 24)
         df["18K (1g)"] = df["24K (1g)"] * (18 / 24)
         return df[["24K (1g)", "22K (1g)", "18K (1g)"]].round(2), fixes
