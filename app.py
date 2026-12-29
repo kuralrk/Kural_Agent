@@ -10,7 +10,86 @@ from src.tools.report_tools import generate_reports
 
 load_dotenv()
 
-st.set_page_config(page_title="India Gold Rate & Agentic AI QA", page_icon="🪙", layout="wide")
+st.set_page_config(
+    page_title="Kural Agent — Gold, Markets & Agentic AI QA",
+    page_icon="🪙",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# ==================== CUSTOM PRO UI CSS ====================
+st.markdown("""
+<style>
+    .block-container {
+        padding-top: 1.5rem;
+        padding-bottom: 2rem;
+    }
+    .hero-banner {
+        background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #3b2f13 100%);
+        padding: 1.6rem 2rem;
+        border-radius: 16px;
+        border: 1px solid rgba(250, 204, 21, 0.35);
+        margin-bottom: 1.4rem;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
+    }
+    .hero-title {
+        font-size: 2rem;
+        font-weight: 800;
+        color: #f8fafc;
+        margin: 0;
+        letter-spacing: -0.5px;
+    }
+    .hero-sub {
+        font-size: 0.98rem;
+        color: #cbd5e1;
+        margin-top: 0.35rem;
+        margin-bottom: 0.9rem;
+    }
+    .badge-row {
+        display: flex;
+        gap: 0.6rem;
+        flex-wrap: wrap;
+    }
+    .status-badge {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        color: #f8fafc;
+        padding: 0.25rem 0.75rem;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 600;
+    }
+    .badge-gold {
+        border-color: rgba(250, 204, 21, 0.6);
+        color: #fde047;
+    }
+    .badge-green {
+        border-color: rgba(52, 211, 153, 0.6);
+        color: #6ee7b7;
+    }
+    div[data-testid="stMetric"] {
+        background: rgba(15, 23, 42, 0.04);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        padding: 1rem 1.2rem;
+        border-radius: 14px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    div[data-testid="stMetric"]:hover {
+        transform: translateY(-2px);
+        border-color: rgba(234, 179, 8, 0.7);
+    }
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 0.5rem;
+    }
+    .stTabs [data-baseweb="tab"] {
+        height: 44px;
+        border-radius: 10px 10px 0 0;
+        padding: 0 1.2rem;
+        font-weight: 600;
+    }
+</style>
+""", unsafe_allow_html=True)
 
 MEMORY_FILE = "memory/locator_memory.json"
 
@@ -90,27 +169,57 @@ def generate_ai_summary(prompt_text):
         return "GEMINI_API_KEY is missing. Add it in Streamlit Secrets or .env."
     try:
         res = llm.invoke(prompt_text)
-        return res.content if isinstance(res.content, str) else "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in res.content)
+        return res.content if isinstance(res.content, str) else "".join(
+            p.get("text", "") if isinstance(p, dict) else str(p) for p in res.content
+        )
     except Exception as e:
         return f"AI Summary error: {e}"
 
-st.title("🪙 Live India Gold Rate, Markets & Agentic AI QA")
-st.caption("Powered by Live Gold Spot Feed, Yahoo Finance, LangGraph, Playwright, Memory & Google Gemini")
+# ==================== SIDEBAR CONTROL PANEL ====================
+with st.sidebar:
+    st.markdown("## ⚙️ Kural Agent Settings")
+    st.caption("Configure your Agentic QA environment cleanly from here.")
+    st.divider()
+    target_url = st.text_input("TARGET_URL", value=os.getenv("TARGET_URL", "https://demo.playwright.dev/todomvc/"))
+    api_endpoint = st.text_input("API_ENDPOINT", value=os.getenv("API_ENDPOINT", "https://api.gold-api.com/price/XAU"))
+    max_retries = st.slider("Max Self-Heal Retries", min_value=1, max_value=5, value=3)
+    st.divider()
+    mem_count = len(load_memory())
+    st.metric("Saved Healed Locators", mem_count)
+    api_ok = bool(get_gemini_key())
+    st.caption(f"API Key Status: {'🟢 Connected' if api_ok else '🔴 Missing'}")
 
-tab_gold, tab_market, tab_qa = st.tabs(["🥇 Gold Rate by State", "📈 India Share Market", "🤖 Autonomous QA Agent"])
+# ==================== HERO BANNER ====================
+st.markdown("""
+<div class="hero-banner">
+    <div class="hero-title">🪙 Kural Agent — Live Gold, Markets & Agentic AI QA</div>
+    <div class="hero-sub">Real-time India Gold Spot Estimates • Nifty 50 & Sensex Analytics • Self-Healing Autonomous QA with Memory</div>
+    <div class="badge-row">
+        <span class="status-badge badge-gold">● Gemini 3.5 Flash-Lite</span>
+        <span class="status-badge badge-green">● LangGraph + Playwright</span>
+        <span class="status-badge">● JSON Self-Heal Memory</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+tab_gold, tab_market, tab_qa = st.tabs([
+    "🥇 Gold Rate by State",
+    "📈 India Share Market",
+    "🤖 Autonomous QA Agent",
+])
 
 # ==================== TAB 1: GOLD RATE + AI SUMMARY ====================
 with tab_gold:
-    st.subheader("Search Gold Rate by Indian State")
-    col_sel, col_btn = st.columns([3, 1], vertical_alignment="bottom")
-    with col_sel:
-        selected_state = st.selectbox(
-            "Select or search your State / UT:",
-            options=sorted(INDIAN_STATES.keys()),
-            index=sorted(INDIAN_STATES.keys()).index("Tamil Nadu"),
-        )
-    with col_btn:
-        check_gold_btn = st.button("🔍 Check Live Gold Rate", type="primary", use_container_width=True)
+    with st.container(border=True):
+        col_sel, col_btn = st.columns([3, 1], vertical_alignment="bottom")
+        with col_sel:
+            selected_state = st.selectbox(
+                "Select or search your State / UT:",
+                options=sorted(INDIAN_STATES.keys()),
+                index=sorted(INDIAN_STATES.keys()).index("Tamil Nadu"),
+            )
+        with col_btn:
+            check_gold_btn = st.button("🔍 Check Live Gold Rate", type="primary", use_container_width=True)
 
     if check_gold_btn or "last_gold_state" in st.session_state:
         st.session_state["last_gold_state"] = selected_state
@@ -120,96 +229,112 @@ with tab_gold:
             rate_24k = base_24k + INDIAN_STATES.get(selected_state, 0)
             rate_22k = rate_24k * (22 / 24)
             rate_18k = rate_24k * (18 / 24)
-            st.success(f"Live Estimated Gold Rate in **{selected_state}**")
+
+            st.markdown(f"#### 📍 Estimated Live Gold Rate — **{selected_state}**")
             g1, g2, g3 = st.columns(3)
             g1.metric("24K Gold (99.9%) / 1g", f"₹{rate_24k:,.2f}", f"Spot: ₹{spot_24k:,.0f}")
             g2.metric("22K Gold (91.6%) / 1g", f"₹{rate_22k:,.2f}", "Jewellery Base")
             g3.metric("18K Gold (75.0%) / 1g", f"₹{rate_18k:,.2f}", "Diamond/Studded")
-            breakdown = [
-                {"Weight": "1 Gram", "24K Gold": f"₹{rate_24k:,.2f}", "22K Gold": f"₹{rate_22k:,.2f}", "18K Gold": f"₹{rate_18k:,.2f}"},
-                {"Weight": "8 Grams (1 Sovereign)", "24K Gold": f"₹{rate_24k*8:,.2f}", "22K Gold": f"₹{rate_22k*8:,.2f}", "18K Gold": f"₹{rate_18k*8:,.2f}"},
-                {"Weight": "10 Grams", "24K Gold": f"₹{rate_24k*10:,.2f}", "22K Gold": f"₹{rate_22k*10:,.2f}", "18K Gold": f"₹{rate_18k*10:,.2f}"},
-                {"Weight": "100 Grams", "24K Gold": f"₹{rate_24k*100:,.2f}", "22K Gold": f"₹{rate_22k*100:,.2f}", "18K Gold": f"₹{rate_18k*100:,.2f}"},
-            ]
-            st.dataframe(breakdown, use_container_width=True, hide_index=True)
 
-            st.divider()
-            lang_choice = st.radio("AI Market Summary Language:", ["English", "Tamil (தமிழ்)"], horizontal=True)
-            if st.button("✨ Generate AI Gold Market Summary"):
-                with st.spinner("Analyzing live gold price..."):
-                    prompt = f"Today's estimated gold price in {selected_state}, India is 24K: ₹{rate_24k:,.2f}/g, 22K: ₹{rate_22k:,.2f}/g, 18K: ₹{rate_18k:,.2f}/g (Spot: ₹{spot_24k:,.0f}/g). Give a concise 3-bullet buyer-friendly summary in {lang_choice}. Mention that jewellery prices also vary by making charges and GST."
-                    st.info(generate_ai_summary(prompt))
+            st.markdown("")
+            col_tbl, col_ai = st.columns([1.3, 1])
+            with col_tbl:
+                with st.container(border=True):
+                    st.markdown("**Weight-wise Breakdown**")
+                    breakdown = [
+                        {"Weight": "1 Gram", "24K Gold": f"₹{rate_24k:,.2f}", "22K Gold": f"₹{rate_22k:,.2f}", "18K Gold": f"₹{rate_18k:,.2f}"},
+                        {"Weight": "8 Grams (1 Sovereign)", "24K Gold": f"₹{rate_24k*8:,.2f}", "22K Gold": f"₹{rate_22k*8:,.2f}", "18K Gold": f"₹{rate_18k*8:,.2f}"},
+                        {"Weight": "10 Grams", "24K Gold": f"₹{rate_24k*10:,.2f}", "22K Gold": f"₹{rate_22k*10:,.2f}", "18K Gold": f"₹{rate_18k*10:,.2f}"},
+                        {"Weight": "100 Grams", "24K Gold": f"₹{rate_24k*100:,.2f}", "22K Gold": f"₹{rate_22k*100:,.2f}", "18K Gold": f"₹{rate_18k*100:,.2f}"},
+                    ]
+                    st.dataframe(breakdown, use_container_width=True, hide_index=True)
+
+            with col_ai:
+                with st.container(border=True):
+                    st.markdown("**✨ AI Market Insight**")
+                    lang_choice = st.radio("Language:", ["English", "Tamil (தமிழ்)"], horizontal=True)
+                    if st.button("Generate AI Gold Summary", use_container_width=True):
+                        with st.spinner("Analyzing live gold price..."):
+                            prompt = f"Today's estimated gold price in {selected_state}, India is 24K: ₹{rate_24k:,.2f}/g, 22K: ₹{rate_22k:,.2f}/g, 18K: ₹{rate_18k:,.2f}/g (Spot: ₹{spot_24k:,.0f}/g). Give a concise 3-bullet buyer-friendly summary in {lang_choice}. Mention that jewellery prices also vary by making charges and GST."
+                            st.info(generate_ai_summary(prompt))
         else:
             st.error("Could not fetch live gold price right now.")
     else:
-        st.info("Select your state and click **'Check Live Gold Rate'**.")
+        st.info("👆 Select your state and click **'Check Live Gold Rate'** to view live prices and AI insights.")
 
 # ==================== TAB 2: SHARE MARKET + AI SUMMARY ====================
 with tab_market:
-    st.subheader("Live India Share Market Indices")
-    if st.button("🔄 Refresh Market Data"):
-        st.rerun()
+    head_c, btn_c = st.columns([4, 1], vertical_alignment="center")
+    with head_c:
+        st.markdown("### Live India Share Market Indices")
+    with btn_c:
+        if st.button("🔄 Refresh", use_container_width=True):
+            st.rerun()
+
     nifty_val, nifty_chg, nifty_hist, sensex_val, sensex_chg, sensex_hist = fetch_indices()
     m1, m2 = st.columns(2)
     m1.metric("Nifty 50", f"{nifty_val:,.2f}" if nifty_val else "N/A", f"{nifty_chg:+.2f}" if nifty_chg is not None else None)
     m2.metric("BSE Sensex", f"{sensex_val:,.2f}" if sensex_val else "N/A", f"{sensex_chg:+.2f}" if sensex_chg is not None else None)
+
+    st.markdown("")
     ch1, ch2 = st.columns(2)
     with ch1:
-        st.caption("Nifty 50 — Last 1 Month")
-        if nifty_hist is not None and not nifty_hist.empty:
-            st.line_chart(nifty_hist["Close"])
+        with st.container(border=True):
+            st.caption("Nifty 50 — Last 1 Month Trend")
+            if nifty_hist is not None and not nifty_hist.empty:
+                st.line_chart(nifty_hist["Close"], color="#f59e0b")
     with ch2:
-        st.caption("BSE Sensex — Last 1 Month")
-        if sensex_hist is not None and not sensex_hist.empty:
-            st.line_chart(sensex_hist["Close"])
+        with st.container(border=True):
+            st.caption("BSE Sensex — Last 1 Month Trend")
+            if sensex_hist is not None and not sensex_hist.empty:
+                st.line_chart(sensex_hist["Close"], color="#10b981")
 
     if nifty_val and sensex_val:
-        if st.button("✨ Generate AI Stock Market Summary"):
-            with st.spinner("Analyzing Nifty 50 & Sensex..."):
-                prompt = f"India Stock Market snapshot: Nifty 50 is at {nifty_val:,.2f} ({nifty_chg:+.2f}), BSE Sensex is at {sensex_val:,.2f} ({sensex_chg:+.2f}). Give a crisp 3-bullet summary of the market mood and key takeaway in simple English."
-                st.info(generate_ai_summary(prompt))
+        with st.container(border=True):
+            st.markdown("**✨ AI Stock Market Summary**")
+            if st.button("Analyze Nifty 50 & Sensex"):
+                with st.spinner("Analyzing market snapshot..."):
+                    prompt = f"India Stock Market snapshot: Nifty 50 is at {nifty_val:,.2f} ({nifty_chg:+.2f}), BSE Sensex is at {sensex_val:,.2f} ({sensex_chg:+.2f}). Give a crisp 3-bullet summary of the market mood and key takeaway in simple English."
+                    st.info(generate_ai_summary(prompt))
 
 # ==================== TAB 3: QA AGENT + MEMORY + NATURAL LANGUAGE TEST ====================
 with tab_qa:
-    st.subheader("Self-Healing QA Agent (with Memory & Natural Language)")
+    col_nl, col_run = st.columns([1.2, 1])
 
-    # --- Natural Language Test Box ---
-    with st.expander("🗣️ Natural Language Test Box (Prompt → Locator)", expanded=True):
-        nl_prompt = st.text_input(
-            "Describe what you want to test in plain English:",
-            placeholder="e.g., Verify the todo input box is visible on the page"
-        )
-        if st.button("🤖 Convert Prompt to Locator"):
-            if nl_prompt.strip():
-                with st.spinner("Gemini is converting your prompt to a CSS locator..."):
-                    conv_prompt = f"Convert this UI test instruction into ONLY ONE best likely CSS selector (no explanation, no backticks): '{nl_prompt}'"
-                    suggested = str(generate_ai_summary(conv_prompt)).strip().replace("`", "")
-                    st.session_state["suggested_locator"] = suggested
-                    st.success(f"Suggested Locator: `{suggested}`")
-            else:
-                st.warning("Please enter a test instruction first.")
+    with col_nl:
+        with st.container(border=True):
+            st.markdown("#### 🗣️ Natural Language Test Box")
+            st.caption("Describe what you want to test; Gemini converts it into a CSS selector.")
+            nl_prompt = st.text_input(
+                "Test instruction:",
+                placeholder="e.g., Verify the todo input box is visible on the page",
+                label_visibility="collapsed",
+            )
+            if st.button("🤖 Convert Prompt to Locator", use_container_width=True):
+                if nl_prompt.strip():
+                    with st.spinner("Converting prompt to CSS locator..."):
+                        conv_prompt = f"Convert this UI test instruction into ONLY ONE best likely CSS selector (no explanation, no backticks): '{nl_prompt}'"
+                        suggested = str(generate_ai_summary(conv_prompt)).strip().replace("`", "")
+                        st.session_state["suggested_locator"] = suggested
+                        st.success(f"Suggested Locator: `{suggested}`")
+                else:
+                    st.warning("Please enter a test instruction first.")
 
-    c_url, c_api = st.columns(2)
-    with c_url:
-        target_url = st.text_input("TARGET_URL", value=os.getenv("TARGET_URL", "https://demo.playwright.dev/todomvc/"))
-    with c_api:
-        api_endpoint = st.text_input("API_ENDPOINT", value=os.getenv("API_ENDPOINT", "https://api.gold-api.com/price/XAU"))
+    with col_run:
+        with st.container(border=True):
+            st.markdown("#### 🚀 Run Self-Healing Workflow")
+            default_loc = st.session_state.get("suggested_locator", os.getenv("INITIAL_LOCATOR", ".wrong-todo-input"))
+            initial_locator = st.text_input("INITIAL_LOCATOR", value=default_loc)
 
-    default_loc = st.session_state.get("suggested_locator", os.getenv("INITIAL_LOCATOR", ".wrong-todo-input"))
-    c_loc, c_ret = st.columns([3, 1])
-    with c_loc:
-        initial_locator = st.text_input("INITIAL_LOCATOR", value=default_loc)
-    with c_ret:
-        max_retries = st.number_input("Max Retries", min_value=1, max_value=5, value=3)
+            memory = load_memory()
+            mem_key = f"{target_url}::{initial_locator}"
+            effective_locator = memory.get(mem_key, initial_locator)
+            if mem_key in memory:
+                st.info(f"🧠 **Memory Hit:** `{initial_locator}` → `{effective_locator}`")
 
-    # Check Self-Healing Memory
-    memory = load_memory()
-    mem_key = f"{target_url}::{initial_locator}"
-    effective_locator = memory.get(mem_key, initial_locator)
-    if mem_key in memory:
-        st.info(f"🧠 **Self-Healing Memory Hit!** Previously healed `{initial_locator}` → `{effective_locator}`. Will try this first!")
+            run_clicked = st.button("🚀 Run Agentic Workflow", type="primary", use_container_width=True)
 
-    if st.button("🚀 Run Agentic Workflow", type="primary"):
+    if run_clicked:
         if not get_gemini_key():
             st.error("GEMINI_API_KEY is missing in your .env or Streamlit Secrets.")
         else:
@@ -226,21 +351,21 @@ with tab_qa:
 
             status = final_state.get("test_status", "UNKNOWN")
             final_loc = final_state.get("locator", "")
-            if status == "PASS":
-                st.success(f"Workflow Completed — Status: {status}")
-                if final_loc and final_loc != initial_locator:
-                    save_memory(target_url, initial_locator, final_loc)
-                    st.toast(f"🧠 Saved to Memory: {initial_locator} → {final_loc}")
-            else:
-                st.error(f"Workflow Completed — Status: {status}")
+            with st.container(border=True):
+                if status == "PASS":
+                    st.success(f"Workflow Completed — Status: {status}")
+                    if final_loc and final_loc != initial_locator:
+                        save_memory(target_url, initial_locator, final_loc)
+                        st.toast(f"🧠 Saved to Memory: {initial_locator} → {final_loc}")
+                else:
+                    st.error(f"Workflow Completed — Status: {status}")
 
-            r1, r2 = st.columns(2)
-            r1.metric("Final Status", status)
-            r2.metric("Retries Used", final_state.get("retry_count", 0))
-            st.code(final_loc, language="css")
+                r1, r2 = st.columns(2)
+                r1.metric("Final Status", status)
+                r2.metric("Retries Used", final_state.get("retry_count", 0))
+                st.code(final_loc, language="css")
 
-    # Show Saved Memory Table
-    st.divider()
+    st.markdown("")
     with st.expander("🧠 View Self-Healing Memory"):
         mem_now = load_memory()
         if mem_now:
