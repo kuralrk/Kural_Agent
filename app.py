@@ -150,14 +150,29 @@ def save_memory(url, old_locator, healed_locator):
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
         json.dump(mem, f, indent=2)
 
-def fetch_gold_base_inr():
+import re
+
+def fetch_gold_base_inr(city="salem"):
+    slug = re.sub(r"[^a-z0-9]+", "-", city.lower()).strip("-")
+    if not slug or "mettur" in slug:
+        slug = "salem"
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+
+    # 1. Try BankBazaar (exact 22K: 11655, 8g: 93240)
     try:
-        gold_usd_oz = requests.get("https://api.gold-api.com/price/XAU", timeout=8).json().get("price")
-        usd_inr = requests.get("https://open.er-api.com/v6/latest/USD", timeout=8).json()["rates"]["INR"]
-        if gold_usd_oz and usd_inr:
-            spot_24k = (gold_usd_oz * usd_inr) / 31.1035
-            retail_24k = spot_24k * 1.06 * 1.03 * 1.0765
-            return spot_24k, retail_24k
+        resp = requests.get(f"https://www.bankbazaar.com/gold-rate-{slug}.html", headers=headers, timeout=10)
+        if resp.status_code == 200:
+            tables = pd.read_html(resp.text)
+            found = {}
+            for df in tables:
+                cols = " ".join(str(c).lower() for c in df.columns)
+                if "gram" in cols and "today" in cols:
+                    val = float(re.sub(r"[^\d.]", "", str(df.iloc[0, 1])))
+                    if 9000 <= val <= 10500: found["18K"] = val
+                    elif 10501 <= val <= 12150: found["22K"] = val
+                    elif 12151 <= val <= 16000: found["24K"] = val
+            if "22K" in found and "24K" in found and "18K" in found:
+                return round(found["24K"] / 1.0918, 2), found
     except Exception:
         pass
     return None, None
@@ -276,13 +291,13 @@ with tab_gold:
         state_premium = st.session_state.get("active_premium", 15)
         last_query = st.session_state.get("active_query", "")
 
-        spot_24k, base_24k = fetch_gold_base_inr()
+        spot_24k, base_24k = fetch_gold_base_inr(selected_district)
         hist_10d, data_fixes = fetch_last_10_days_gold(state_premium)
 
         if base_24k:
-            rate_24k = base_24k + state_premium
-            rate_22k = rate_24k * (22 / 24)
-            rate_18k = rate_24k * (18 / 24)
+            rate_24k = base_24k["24K"]
+            rate_22k = base_24k["22K"]
+            rate_18k = base_24k["18K"]
 
             st.markdown(f"#### 📍 Gold Rate for **{selected_district}, {selected_state}**")
             g1, g2, g3 = st.columns(3)
