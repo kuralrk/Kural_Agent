@@ -34,7 +34,7 @@ def get_llm():
     api_key = get_gemini_key()
     if not api_key:
         return None
-    return ChatGoogleGenerativeAI(model="gemini-2.5-flash", google_api_key=api_key, temperature=0.2)
+    return ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", google_api_key=api_key, temperature=0.2)
 
 def load_memory():
     if os.path.exists(MEMORY_FILE):
