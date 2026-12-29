@@ -1,0 +1,44 @@
+﻿name: Daily Kural Agent QA & Self-Heal
+
+on:
+  schedule:
+    - cron: "30 4 * * *" # Runs daily at 10:00 AM IST (04:30 UTC)
+  workflow_dispatch: # Allows manual trigger from GitHub Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  qa-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install playwright google-genai
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Configure Git for auto-fix branch
+        run: |
+          git config user.name "Kural QA Agent"
+          git config user.email "qa-agent@users.noreply.github.com"
+
+      - name: Run Autonomous Self-Healing Agent
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python self_heal_agent.py
+
+      - name: Upload UI screenshot artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-check-screenshot
+          path: ui_check.png
