@@ -150,39 +150,16 @@ def save_memory(url, old_locator, healed_locator):
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
         json.dump(mem, f, indent=2)
 
-import re
-
 def fetch_gold_base_inr():
-    spot_24k = None
-    # 1. Try International Spot Price first for reference
     try:
         gold_usd_oz = requests.get("https://api.gold-api.com/price/XAU", timeout=8).json().get("price")
         usd_inr = requests.get("https://open.er-api.com/v6/latest/USD", timeout=8).json()["rates"]["INR"]
         if gold_usd_oz and usd_inr:
             spot_24k = (gold_usd_oz * usd_inr) / 31.1035
+            retail_24k = spot_24k * 1.06 * 1.03 * 1.0765
+            return spot_24k, retail_24k
     except Exception:
         pass
-
-    # 2. Try live Indian retail price from GoodReturns (Chennai/TN baseline)
-    try:
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-        resp = requests.get("https://www.goodreturns.in/gold-rates/chennai.html", headers=headers, timeout=8)
-        if resp.status_code == 200:
-            matches = re.findall(r"₹\s*([\d,]{5,7})", resp.text)
-            vals = [float(m.replace(",", "")) for m in matches if 10000 <= float(m.replace(",", "")) <= 18000]
-            if len(vals) >= 2:
-                # Typically 24K is higher than 22K
-                retail_24k = max(vals[:6])
-                if spot_24k is None:
-                    spot_24k = retail_24k / (1.06 * 1.03 * 1.0765)
-                return spot_24k, retail_24k
-    except Exception:
-        pass
-
-    # 3. Fallback to calibrated spot price
-    if spot_24k:
-        retail_24k = spot_24k * 1.06 * 1.03 * 1.0765
-        return spot_24k, retail_24k
     return None, None
 
 def fetch_last_10_days_gold(state_premium=15):
