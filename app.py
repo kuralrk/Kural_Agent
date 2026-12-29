@@ -293,7 +293,16 @@ with tab_gold:
             g1, g2, g3 = st.columns(3)
             g1.metric("24K Gold (99.9%) / 1g", f"₹{rate_24k:,.2f}", f"Spot: ₹{spot_24k:,.0f}")
             g2.metric("22K Gold (91.6%) / 1g", f"₹{rate_22k:,.2f}", "Jewellery Base")
-            g3.metric("18K Gold (75.0%) / 1g", f"₹{rate_18k:,.2f}", "Diamond/Studded")
+g3.metric("18K Gold (75.0%) / 1g", f"₹{rate_18k:,.2f}", "Diamond/Studded")
+
+            with st.container(border=True):
+                st.markdown(f"**⚖️ Weight-wise Breakdown — {selected_district}, {selected_state}**")
+                weight_df = pd.DataFrame([
+                    {"Weight": "1 Gram (1g)", "24K Gold": f"₹{rate_24k:,.2f}", "22K Gold": f"₹{rate_22k:,.2f}", "18K Gold": f"₹{rate_18k:,.2f}"},
+                    {"Weight": "4 Grams (4g / Half Sovereign)", "24K Gold": f"₹{rate_24k*4:,.2f}", "22K Gold": f"₹{rate_22k*4:,.2f}", "18K Gold": f"₹{rate_18k*4:,.2f}"},
+                    {"Weight": "8 Grams (8g / 1 Sovereign)", "24K Gold": f"₹{rate_24k*8:,.2f}", "22K Gold": f"₹{rate_22k*8:,.2f}", "18K Gold": f"₹{rate_18k*8:,.2f}"},
+                ])
+                st.dataframe(weight_df, use_container_width=True, hide_index=True)
 
             if data_fixes:
                 with st.expander("🛡️ Self-Healing Data Agent Log", expanded=False):
