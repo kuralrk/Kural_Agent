@@ -90,7 +90,7 @@ def generate_ai_summary(prompt_text):
         return "GEMINI_API_KEY is missing. Add it in Streamlit Secrets or .env."
     try:
         res = llm.invoke(prompt_text)
-        return res.content
+        return res.content if isinstance(res.content, str) else "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in res.content)
     except Exception as e:
         return f"AI Summary error: {e}"
 
@@ -183,7 +183,7 @@ with tab_qa:
             if nl_prompt.strip():
                 with st.spinner("Gemini is converting your prompt to a CSS locator..."):
                     conv_prompt = f"Convert this UI test instruction into ONLY ONE best likely CSS selector (no explanation, no backticks): '{nl_prompt}'"
-                    suggested = generate_ai_summary(conv_prompt).strip().replace("`", "")
+                    suggested = str(generate_ai_summary(conv_prompt)).strip().replace("`", "")
                     st.session_state["suggested_locator"] = suggested
                     st.success(f"Suggested Locator: `{suggested}`")
             else:
