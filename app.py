@@ -144,9 +144,15 @@ def fetch_gold_base_inr():
 
 def fetch_last_10_days_gold(state_premium=15):
     try:
-        gold_hist = yf.Ticker("GC=F").history(period="1mo")["Close"]
-        fx_hist = yf.Ticker("INR=X").history(period="1mo")["Close"]
-        df = pd.DataFrame({"gold_usd": gold_hist, "usd_inr": fx_hist}).ffill().dropna().tail(10)
+        gold_hist = yf.Ticker("GC=F").history(period="1mo")["Close"].copy()
+        fx_hist = yf.Ticker("INR=X").history(period="1mo")["Close"].copy()
+        # Normalize both to plain date (YYYY-MM-DD) and keep the last price per day
+        gold_hist.index = pd.to_datetime(gold_hist.index).tz_localize(None).normalize()
+        fx_hist.index = pd.to_datetime(fx_hist.index).tz_localize(None).normalize()
+        gold_daily = gold_hist.groupby(gold_hist.index).last()
+        fx_daily = fx_hist.groupby(fx_hist.index).last()
+
+        df = pd.DataFrame({"gold_usd": gold_daily, "usd_inr": fx_daily}).ffill().dropna().tail(10)
         df["24K (1g)"] = ((df["gold_usd"] * df["usd_inr"]) / 31.1035) * 1.06 * 1.03 + state_premium
         df["22K (1g)"] = df["24K (1g)"] * (22 / 24)
         df["18K (1g)"] = df["24K (1g)"] * (18 / 24)
