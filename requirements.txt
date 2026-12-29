@@ -4,3 +4,4 @@ yfinance
 python-dotenv
 langgraph
 playwright
+langchain-google-genai
