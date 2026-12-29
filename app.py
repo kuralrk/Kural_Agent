@@ -27,6 +27,14 @@ except ImportError:
 
 load_dotenv()
 
+# Initialize default state so gold prices render immediately on first load
+if "active_state" not in st.session_state:
+    st.session_state["active_state"] = "Tamil Nadu"
+    st.session_state["active_district"] = "Chennai"
+    st.session_state["active_premium"] = 15
+    st.session_state["active_query"] = "Default Chennai gold rate"
+
+
 st.set_page_config(
     page_title="Kural Agent — LLM-Driven Gold, Markets & QA",
     page_icon="🪙",

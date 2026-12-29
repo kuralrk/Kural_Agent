@@ -58,7 +58,7 @@ def diagnose_with_gemini(issue_desc):
     if not api_key:
         return "GEMINI_API_KEY not set — skipping LLM diagnosis."
     with open("app.py", "r", encoding="utf-8") as f:
-        code_snippet = f.read()[:6000]
+        code_snippet = f.read()[:25000]
     client = genai.Client(api_key=api_key)
     prompt = f"""You are an autonomous QA & Python self-healing engineer.
 UI Issue Detected on {APP_URL}:
@@ -71,7 +71,7 @@ Briefly explain:
 1. Likely root cause
 2. Exact small code fix needed in app.py
 """
-    resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+    resp = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt)
     return resp.text
 
 def safe_git_branch_commit(report_text):
@@ -106,3 +106,5 @@ def run_self_healing_agent():
 
 if __name__ == "__main__":
     run_self_healing_agent()
+
+
