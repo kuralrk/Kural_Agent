@@ -2,21 +2,26 @@ Issue: No gold prices rendered on UI
 
 Diagnosis:
 ### 1. Likely Root Cause
-In `app.py`, the gold price rendering logic is wrapped inside an `if "active_state" in st.session_state:` condition. When a user first opens or refreshes the Streamlit application, `active_state` is not yet present in `st.session_state` (neither search nor state/district dropdown has been clicked/submitted yet). Consequently, the UI bypasses the rendering block entirely, leaving the gold prices section completely empty on initial load.
+The UI issue **"No gold prices rendered on UI"** occurs because the `tab_gold` rendering block is wrapped inside `if "active_state" in st.session_state:`. When a user first opens or refreshes the application, `st.session_state` does not yet contain `active_state` (unless a search or dropdown selection was explicitly triggered), causing the gold price metrics, weight breakdown table, and trend charts to be completely skipped and rendering empty space instead of default or fallback prices.
 
 ---
 
 ### 2. Exact Small Code Fix Needed in `app.py`
 
-Initialize `active_state` and default values at the top of `app.py` (or right before the `tab_gold` rendering block) so that default prices for a default location (e.g., Tamil Nadu / Chennai) render automatically on initial page load.
-
-Add this initialization snippet right before `tab_gold, tab_market, tab_qa = st.tabs([...])`:
+Initialize default state keys right after `load_dotenv()` so that gold prices render immediately on initial page load:
 
 ```python
-# Initialize default location state so prices render immediately on load
+load_dotenv()
+
+# --- FIX: Initialize default active state variables so gold prices render on first load ---
 if "active_state" not in st.session_state:
     st.session_state["active_state"] = "Tamil Nadu"
     st.session_state["active_district"] = "Chennai"
     st.session_state["active_premium"] = 15
-    st.session_state["active_query"] = "Gold rate in Chennai, Tamil Nadu"
+    st.session_state["active_query"] = "Default Chennai gold rate"
+# -----------------------------------------------------------------------------------------
+
+st.set_page_config(
+    page_title="Kural Agent — LLM-Driven Gold, Markets & QA",
+...
 ```
