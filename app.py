@@ -306,7 +306,10 @@ with tab_gold:
                 c_chart, c_table = st.columns([1.2, 1])
                 with c_chart:
                     with st.container(border=True):
-                        st.line_chart(hist_10d[["24K (1g)", "22K (1g)"]], color=["#f59e0b", "#10b981"])
+                        chart_df = hist_10d[["24K (1g)", "22K (1g)"]].copy()
+chart_df.index = pd.to_datetime(chart_df.index, format="%d %b %Y")
+chart_df = chart_df.sort_index()
+st.line_chart(chart_df, color=["#f59e0b", "#10b981"])
                 with c_table:
                     with st.container(border=True):
                         display_df = hist_10d.iloc[::-1].copy()
